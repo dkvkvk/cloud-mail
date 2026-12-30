@@ -291,6 +291,63 @@ const settingService = {
 		return this.get(c);
 	},
 
+	async testVerbaMail(c, params = {}) {
+		const settingData = await this.query(c);
+		const rawUrl = params.verbaMailUrl !== undefined ? params.verbaMailUrl : settingData.verbaMailUrl;
+		const url = normalizeVerbaMailUrl(rawUrl);
+		const maskedVerbaKey = settingData.verbaMailKey ? `${settingData.verbaMailKey.slice(0, 6)}******` : '';
+		const providedKey = typeof params.verbaMailKey === 'string' ? params.verbaMailKey.trim() : '';
+		const key = (!providedKey || (maskedVerbaKey && providedKey === maskedVerbaKey))
+			? settingData.verbaMailKey
+			: providedKey;
+
+		if (!url || !key) {
+			throw new BizError(t('verbaMailConfigRequired'));
+		}
+
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 12000);
+		let response;
+		try {
+			// Empty JSON object verifies reachability and X-Verba-Mail-Key auth without sending mail or using quota.
+			response = await fetch(url, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-Verba-Mail-Key': key
+				},
+				body: '{}',
+				redirect: 'error',
+				signal: controller.signal
+			});
+		} catch (error) {
+			throw new BizError(t('verbaMailTestFailed', { reason: error.message || 'network_error' }));
+		} finally {
+			clearTimeout(timer);
+		}
+
+		const rawText = await response.text();
+		let body = null;
+		try {
+			body = JSON.parse(rawText);
+		} catch {
+			body = null;
+		}
+
+		if (response.status === 400 && body?.error === 'invalid_request') {
+			return { ok: true, status: response.status };
+		}
+		if (response.status === 401 && body?.error === 'invalid_mail_key') {
+			throw new BizError(t('verbaMailInvalidKey'));
+		}
+		if (response.status === 503 && body?.error === 'internal_mail_disabled') {
+			throw new BizError(t('verbaMailServerDisabled'));
+		}
+		const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 120);
+		const reason = body?.error || `HTTP ${response.status}${snippet ? ` (${snippet})` : ''}`;
+		throw new BizError(t('verbaMailTestFailed', { reason }));
+	},
+
 	async websiteConfig(c) {
 
 		const settingRow = await this.get(c);

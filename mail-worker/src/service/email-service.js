@@ -941,26 +941,35 @@ const emailService = {
 			};
 		}
 
-		const response = await fetch(verbaConfig.url, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				'X-Verba-Mail-Key': verbaConfig.key
-			},
-			body: JSON.stringify(payload),
-			redirect: 'error',
-			signal: AbortSignal.timeout(20000)
-		});
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), 20000);
+		let response;
+		try {
+			response = await fetch(verbaConfig.url, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					'X-Verba-Mail-Key': verbaConfig.key
+				},
+				body: JSON.stringify(payload),
+				redirect: 'error',
+				signal: controller.signal
+			});
+		} finally {
+			clearTimeout(timer);
+		}
 
+		const rawText = await response.text();
 		let body = null;
 		try {
-			body = await response.json();
+			body = JSON.parse(rawText);
 		} catch {
 			body = null;
 		}
 
 		if (!response.ok || !body?.ok) {
-			const reason = body?.error || `HTTP ${response.status}`;
+			const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 160);
+			const reason = body?.error || `HTTP ${response.status}${snippet ? `: ${snippet}` : ''}`;
 			throw new Error(`Verba mail gateway error (${reason})`);
 		}
 

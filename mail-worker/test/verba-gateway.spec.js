@@ -134,4 +134,26 @@ describe('Verba Folio mail gateway integration', () => {
 			querySpy.mockRestore();
 		}
 	});
+
+	it('tests gateway reachability and auth without sending email', async () => {
+		const querySpy = vi.spyOn(settingService, 'query').mockResolvedValue({
+			resendTokens: {},
+			verbaMailUrl: 'https://example.org/v1/internal/mail-send',
+			verbaMailKey: 'abcdef12345678901234567890',
+			verbaMailStatus: settingConst.verbaMailStatus.OPEN
+		});
+		const fetchSpy = vi.spyOn(globalThis, 'fetch');
+		try {
+			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_request' }), { status: 400 }));
+			const ok = await settingService.testVerbaMail({}, {});
+			expect(ok).toEqual({ ok: true, status: 400 });
+			expect(fetchSpy.mock.calls[0][1].headers['X-Verba-Mail-Key']).toBe('abcdef12345678901234567890');
+
+			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_mail_key' }), { status: 401 }));
+			await expect(settingService.testVerbaMail({}, { verbaMailKey: 'wrong-key' })).rejects.toThrow(/401/);
+		} finally {
+			fetchSpy.mockRestore();
+			querySpy.mockRestore();
+		}
+	});
 });

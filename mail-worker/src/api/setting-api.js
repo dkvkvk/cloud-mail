@@ -31,5 +31,10 @@ app.delete('/setting/deleteBackground', async (c) => {
 app.put('/setting/setBlacklist', async (c) => {
 	const setting = await settingService.setBlacklist(c, await c.req.json());
 	return c.json(result.ok(setting));
-})
+});
+
+app.post('/setting/testVerbaMail', async (c) => {
+	const data = await settingService.testVerbaMail(c, await c.req.json());
+	return c.json(result.ok(data));
+});
 

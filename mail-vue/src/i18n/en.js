@@ -212,6 +212,8 @@ const en = {
     verbaMailUrlPlaceholder: 'https://example.com/v1/internal/mail-send',
     verbaMailKey: 'Shared secret',
     verbaMailKeyPlaceholder: 'Enter server shared secret',
+    verbaMailTest: 'Test connection',
+    verbaMailTestSuccess: 'Gateway connection and shared secret verified',
     blackList: 'Blocklist',
     trashClean: 'Trash cleanup',
     trashCleanDesc: "Clean up messages in users' Trash. With Sync delete enabled, messages are permanently deleted. Set to 0 to disable.",

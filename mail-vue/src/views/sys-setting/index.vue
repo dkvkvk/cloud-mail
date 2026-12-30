@@ -946,6 +946,7 @@ Authorization: &lt;secret&gt;</pre>
             <el-switch v-model="verbaMailForm.verbaMailStatus" :active-value="0" :inactive-value="1"
                        :active-text="$t('enable')" :inactive-text="$t('disable')"/>
             <div class="webhook-footer-right">
+              <el-button :loading="testVerbaMailLoading" @click="runTestVerbaMail">{{ $t('verbaMailTest') }}</el-button>
               <el-button :loading="clearVerbaMailLoading" @click="clearVerbaMail">{{ $t('clear') }}</el-button>
               <el-button :loading="settingLoading && !clearVerbaMailLoading" type="primary" @click="saveVerbaMail">
                 {{ $t('save') }}
@@ -976,7 +977,7 @@ Authorization: &lt;secret&gt;</pre>
 
 <script setup>
 import {computed, defineOptions, nextTick, reactive, ref} from "vue";
-import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
+import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet, testVerbaMail} from "@/request/setting.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -1023,6 +1024,7 @@ const thirdEmailShow = ref(false)
 const webhookShow = ref(false)
 const verbaMailShow = ref(false)
 const clearVerbaMailLoading = ref(false)
+const testVerbaMailLoading = ref(false)
 const verbaMailForm = reactive({
   verbaMailUrl: '',
   verbaMailKey: '',
@@ -1359,6 +1361,26 @@ function saveVerbaMail() {
     form.verbaMailKey = verbaMailForm.verbaMailKey.trim()
   }
   editSetting(form)
+}
+
+function runTestVerbaMail() {
+  if (testVerbaMailLoading.value) return
+  const payload = {
+    verbaMailUrl: verbaMailForm.verbaMailUrl.trim()
+  }
+  if (verbaMailForm.verbaMailKey.trim()) {
+    payload.verbaMailKey = verbaMailForm.verbaMailKey.trim()
+  }
+  testVerbaMailLoading.value = true
+  testVerbaMail(payload).then(() => {
+    ElMessage({
+      message: t('verbaMailTestSuccess'),
+      type: 'success',
+      plain: true
+    })
+  }).finally(() => {
+    testVerbaMailLoading.value = false
+  })
 }
 
 function clearVerbaMail() {

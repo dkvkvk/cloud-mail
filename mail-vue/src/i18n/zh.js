@@ -212,6 +212,8 @@ const zh = {
     verbaMailUrlPlaceholder: 'https://example.com/v1/internal/mail-send',
     verbaMailKey: '共享密钥',
     verbaMailKeyPlaceholder: '输入服务端共享密钥',
+    verbaMailTest: '测试连接',
+    verbaMailTestSuccess: '连接与共享密钥验证通过',
     blackList: '邮件黑名单',
     trashClean: '回收站清理',
     trashCleanDesc: '清理用户回收站邮件，开启同步删除时会清除数据，设为 0 则关闭',
