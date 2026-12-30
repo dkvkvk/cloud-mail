@@ -317,11 +317,11 @@ const settingService = {
 					'X-Verba-Mail-Key': key
 				},
 				body: '{}',
-				redirect: 'error',
+				redirect: 'manual',
 				signal: controller.signal
 			});
 		} catch (error) {
-			throw new BizError(t('verbaMailTestFailed', { reason: error.message || 'network_error' }));
+			throw new BizError(t('verbaMailTestFailed', { reason: error.message || 'network_error', interpolation: { escapeValue: false } }));
 		} finally {
 			clearTimeout(timer);
 		}
@@ -345,7 +345,7 @@ const settingService = {
 		}
 		const snippet = rawText.replace(/\s+/g, ' ').trim().slice(0, 120);
 		const reason = body?.error || `HTTP ${response.status}${snippet ? ` (${snippet})` : ''}`;
-		throw new BizError(t('verbaMailTestFailed', { reason }));
+		throw new BizError(t('verbaMailTestFailed', { reason, interpolation: { escapeValue: false } }));
 	},
 
 	async websiteConfig(c) {

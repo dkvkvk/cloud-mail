@@ -952,7 +952,7 @@ const emailService = {
 					'X-Verba-Mail-Key': verbaConfig.key
 				},
 				body: JSON.stringify(payload),
-				redirect: 'error',
+				redirect: 'manual',
 				signal: controller.signal
 			});
 		} finally {

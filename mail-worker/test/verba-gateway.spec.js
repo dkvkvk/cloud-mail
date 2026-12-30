@@ -24,7 +24,7 @@ describe('Verba Folio mail gateway integration', () => {
 	it('sends full payload with cc, bcc, attachments, reply headers and X-Verba-Mail-Key', async () => {
 		const calls = [];
 		const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-			calls.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+			calls.push({ url, headers: init.headers, redirect: init.redirect, body: JSON.parse(init.body) });
 			return new Response(JSON.stringify({ ok: true, provider: 'mailtrap', channel: 'Mailtrap', id: 'mt-1' }), { status: 200 });
 		});
 		try {
@@ -46,6 +46,7 @@ describe('Verba Folio mail gateway integration', () => {
 			);
 			expect(res.provider).toBe('mailtrap');
 			expect(calls).toHaveLength(1);
+			expect(calls[0].redirect).toBe('manual');
 			expect(calls[0].headers['X-Verba-Mail-Key']).toBe('test-key-012345678901234567890123');
 			expect(calls[0].body.from).toBe('Admin <admin@example.org>');
 			expect(calls[0].body.cc).toEqual(['cc@example.net']);
