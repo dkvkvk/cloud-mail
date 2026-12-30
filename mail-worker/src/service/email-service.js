@@ -446,7 +446,10 @@ const emailService = {
 		ccEmail.forEach(address => takenAddress.add(address.toLowerCase()));
 		bccEmail = bccEmail.filter(address => !takenAddress.has(address.toLowerCase()));
 
-		const { resendTokens, r2Domain, send, domainList } = await settingService.query(c);
+		const {
+			resendTokens, r2Domain, send, domainList,
+			verbaMailUrl, verbaMailKey, verbaMailStatus
+		} = await settingService.query(c);
 
 		// 引用正文里的 /proxy?url= 还原成原始外链再发。
 		content = proxyService.restoreHtml(content);
@@ -525,9 +528,13 @@ const emailService = {
 		const domain = emailUtils.getDomain(accountRow.email);
 		const resendToken = resendTokens[domain];
 		const useCloudflareEmail = !!c.env.email;
+		const verbaConfig = (verbaMailStatus === settingConst.verbaMailStatus.OPEN
+			&& verbaMailUrl?.trim() && verbaMailKey?.trim())
+			? { url: verbaMailUrl.trim(), key: verbaMailKey.trim() }
+			: null;
 
 		//如果接收方存在站外邮箱，又没有发信服务
-		if (!useCloudflareEmail && !resendToken && !allInternal) {
+		if (!useCloudflareEmail && !verbaConfig && !resendToken && !allInternal) {
 			throw new BizError(t('noSendProvider'));
 		}
 
@@ -582,7 +589,7 @@ const emailService = {
 		// sendParams 用于渠道请求，saveParams 保留保存记录所需的账号、权限和附件数据。
 		const recipientNames = await this.latestSenderNames(c, [...receiveEmail, ...ccEmail, ...bccEmail]);
 		const context = {
-			separate, allInternal, useCloudflareEmail, resendToken, sendParams,
+			separate, allInternal, useCloudflareEmail, verbaConfig, resendToken, sendParams,
 			saveParams: {
 				accountId, userId, name, subject, text, html,
 				sendEmail: accountRow.email,
@@ -593,10 +600,12 @@ const emailService = {
 			}
 		};
 
-		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend。
+		// 全部站内收件人走本地投递；存在站外收件人时开启管理台接口则优先走管理台（失败回退 Resend），否则优先 CF、其次 Resend。
 		let deliveries;
 		if (allInternal) {
 			deliveries = this.sendInternal(c, context);
+		} else if (verbaConfig) {
+			deliveries = this.sendVerbaMail(c, context);
 		} else if (useCloudflareEmail) {
 			deliveries = this.sendCloudflare(c, context);
 		} else {
@@ -663,6 +672,75 @@ const emailService = {
 			}
 			const emailResult = await this.saveSentEmail(c, {
 				...saveParams, receiveEmail, providerId: result.data.id
+			});
+			yield { emails: [emailResult] };
+		}
+	},
+
+	// 管理台多渠道接口发送：成功记录渠道与邮件 ID，接口调用失败时回退原 Resend 直发。
+	async *sendVerbaMail(c, context) {
+		const { separate, verbaConfig, resendToken, sendParams, saveParams } = context;
+		if (!separate) {
+			try {
+				const result = await this.sendByVerbaMail(verbaConfig, sendParams);
+				const providerId = result.provider === 'resend' && result.id
+					? String(result.id)
+					: `${result.provider || 'verba'}:${result.id || ''}`;
+				const emailResult = await this.saveSentEmail(c, {
+					...saveParams,
+					receiveEmail: sendParams.receiveEmail,
+					providerId
+				});
+				yield { emails: [emailResult] };
+				return;
+			} catch (error) {
+				console.error(JSON.stringify({
+					operation: 'email.sendVerbaMail.fallback',
+					hasResendFallback: Boolean(resendToken),
+					error: error.message
+				}));
+				if (!resendToken) {
+					throw error;
+				}
+			}
+			yield* this.sendResend(c, context);
+			return;
+		}
+
+		for (const address of sendParams.receiveEmail) {
+			const singleParams = { ...sendParams, receiveEmail: [address] };
+			let providerId = '';
+			try {
+				const result = await this.sendByVerbaMail(verbaConfig, singleParams);
+				providerId = result.provider === 'resend' && result.id
+					? String(result.id)
+					: `${result.provider || 'verba'}:${result.id || ''}`;
+			} catch (error) {
+				console.error(JSON.stringify({
+					operation: 'email.sendVerbaMail.separateFallback',
+					hasResendFallback: Boolean(resendToken),
+					error: error.message
+				}));
+				if (!resendToken) {
+					yield { error: { message: error.message } };
+					return;
+				}
+				try {
+					const fallback = await this.sendByResend(resendToken, singleParams);
+					if (fallback.error) {
+						yield { error: fallback.error };
+						return;
+					}
+					providerId = fallback.data?.id;
+				} catch (fallbackError) {
+					yield { error: { message: fallbackError.message } };
+					return;
+				}
+			}
+			const emailResult = await this.saveSentEmail(c, {
+				...saveParams,
+				receiveEmail: [address],
+				providerId
 			});
 			yield { emails: [emailResult] };
 		}
@@ -842,6 +920,82 @@ const emailService = {
 				id: result.messageId
 			}
 		};
+	},
+
+	async sendByVerbaMail(verbaConfig, params) {
+		const payload = {
+			from: params.name ? `${params.name} <${params.accountEmail}>` : params.accountEmail,
+			to: [...params.receiveEmail],
+			cc: [...(params.ccEmail || [])],
+			bcc: [...(params.bccEmail || [])],
+			subject: params.subject,
+			html: params.html || '',
+			text: params.text || '',
+			attachments: await this.toVerbaAttachments(params.attachments)
+		};
+
+		if (params.sendType === 'reply' && params.messageId) {
+			payload.headers = {
+				'In-Reply-To': params.messageId,
+				'References': params.messageId
+			};
+		}
+
+		const response = await fetch(verbaConfig.url, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-Verba-Mail-Key': verbaConfig.key
+			},
+			body: JSON.stringify(payload),
+			redirect: 'error',
+			signal: AbortSignal.timeout(20000)
+		});
+
+		let body = null;
+		try {
+			body = await response.json();
+		} catch {
+			body = null;
+		}
+
+		if (!response.ok || !body?.ok) {
+			const reason = body?.error || `HTTP ${response.status}`;
+			throw new Error(`Verba mail gateway error (${reason})`);
+		}
+
+		return body;
+	},
+
+	async toVerbaAttachments(attachments = []) {
+		const result = [];
+
+		for (const attachment of attachments) {
+			const content = await this.toAttachmentBase64(attachment);
+			if (!content) {
+				continue;
+			}
+
+			const contentType = attachment.contentType
+				|| attachment.mimeType
+				|| (typeof attachment.type === 'string' ? attachment.type : '')
+				|| 'application/octet-stream';
+
+			const item = {
+				filename: attachment.filename || 'attachment',
+				content,
+				contentType
+			};
+
+			if (attachment.contentId) {
+				item.contentId = String(attachment.contentId).replace(/^<|>$/g, '');
+				item.disposition = 'inline';
+			}
+
+			result.push(item);
+		}
+
+		return result;
 	},
 
 	async sendByResend(resendToken, params) {

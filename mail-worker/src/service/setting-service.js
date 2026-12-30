@@ -13,6 +13,30 @@ import domainUtils from '../utils/domain-uitls';
 import userService from './user-service';
 import { dbInit } from '../init/init';
 
+function normalizeVerbaMailUrl(value) {
+	const raw = String(value ?? '').trim();
+	if (!raw) return '';
+	let parsed;
+	try {
+		parsed = new URL(raw);
+	} catch {
+		throw new BizError(t('invalidVerbaMailUrl'));
+	}
+	const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
+	if ((parsed.protocol !== 'https:' && !(isLocal && parsed.protocol === 'http:'))
+		|| parsed.username || parsed.password) {
+		throw new BizError(t('invalidVerbaMailUrl'));
+	}
+	if (!parsed.pathname || parsed.pathname === '/') {
+		parsed.pathname = '/v1/internal/mail-send';
+	} else {
+		parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+	}
+	parsed.search = '';
+	parsed.hash = '';
+	return parsed.toString();
+}
+
 const settingService = {
 
 	async refresh(c) {
@@ -91,6 +115,9 @@ const settingService = {
 		setting.projectLink = projectLink;
 		setting.loginVerify ??= settingConst.loginVerify.CLOSE;
 		setting.loginVerifyCount ??= 1;
+		setting.verbaMailUrl ??= '';
+		setting.verbaMailKey ??= '';
+		setting.verbaMailStatus ??= settingConst.verbaMailStatus.CLOSE;
 
 		setting.emailPrefixFilter = setting.emailPrefixFilter.split(",").filter(Boolean);
 		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
@@ -101,10 +128,14 @@ const settingService = {
 
 	async get(c) {
 
-		const [settingRow, recordList] = await Promise.all([
+		const [rawSetting, recordList] = await Promise.all([
 			await this.query(c),
 			verifyRecordService.selectListByIP(c)
 		]);
+		const settingRow = {
+			...rawSetting,
+			resendTokens: { ...rawSetting.resendTokens }
+		};
 
 		settingRow.secretKey = settingRow.secretKey ? `${settingRow.secretKey.slice(0, 6)}******` : null;
 
@@ -115,6 +146,7 @@ const settingService = {
 		settingRow.s3AccessKey = settingRow.s3AccessKey ? `${settingRow.s3AccessKey.slice(0, 12)}******` : null;
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
+		settingRow.verbaMailKey = settingRow.verbaMailKey ? `${settingRow.verbaMailKey.slice(0, 6)}******` : '';
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
@@ -164,6 +196,32 @@ const settingService = {
 
 		if (params.webhookUrl !== undefined) {
 			params.webhookUrl = domainUtils.toOssDomain(params.webhookUrl) || '';
+		}
+
+		if (params.verbaMailUrl !== undefined) {
+			params.verbaMailUrl = normalizeVerbaMailUrl(params.verbaMailUrl);
+		}
+
+		if (params.verbaMailKey !== undefined) {
+			const maskedVerbaKey = settingData.verbaMailKey ? `${settingData.verbaMailKey.slice(0, 6)}******` : '';
+			if (maskedVerbaKey && params.verbaMailKey === maskedVerbaKey) {
+				delete params.verbaMailKey;
+			} else {
+				params.verbaMailKey = String(params.verbaMailKey).trim();
+			}
+		}
+
+		if (params.verbaMailStatus !== undefined) {
+			params.verbaMailStatus = Number(params.verbaMailStatus) === settingConst.verbaMailStatus.OPEN
+				? settingConst.verbaMailStatus.OPEN
+				: settingConst.verbaMailStatus.CLOSE;
+			if (params.verbaMailStatus === settingConst.verbaMailStatus.OPEN) {
+				const nextUrl = params.verbaMailUrl ?? settingData.verbaMailUrl;
+				const nextKey = params.verbaMailKey ?? settingData.verbaMailKey;
+				if (!nextUrl || !nextKey) {
+					throw new BizError(t('verbaMailConfigRequired'));
+				}
+			}
 		}
 
 		params.resendTokens = JSON.stringify(resendTokens);

@@ -16,6 +16,19 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
+		await this.v3_8DB(c);
+	},
+
+	async v3_8DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare("ALTER TABLE setting ADD COLUMN verba_mail_url TEXT NOT NULL DEFAULT ''"),
+				c.env.db.prepare("ALTER TABLE setting ADD COLUMN verba_mail_key TEXT NOT NULL DEFAULT ''"),
+				c.env.db.prepare('ALTER TABLE setting ADD COLUMN verba_mail_status INTEGER NOT NULL DEFAULT 1')
+			]);
+		} catch (error) {
+			this.handleMigrationError(error);
+		}
 	},
 
 	// 3.7 记录邮件移入回收站的时间，并初始化文件夹、回收站清理和文件夹权限。
@@ -463,7 +476,10 @@ const dbInit = {
 						region TEXT NOT NULL DEFAULT '',
 						endpoint TEXT NOT NULL DEFAULT '',
 						s3_access_key TEXT NOT NULL DEFAULT '',
-						s3_secret_key TEXT NOT NULL DEFAULT ''
+						s3_secret_key TEXT NOT NULL DEFAULT '',
+						verba_mail_url TEXT NOT NULL DEFAULT '',
+						verba_mail_key TEXT NOT NULL DEFAULT '',
+						verba_mail_status INTEGER NOT NULL DEFAULT 1
 					)
 				`),
 				c.env.db.prepare(`

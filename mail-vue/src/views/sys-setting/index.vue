@@ -194,6 +194,21 @@
                 </div>
               </div>
               <div class="setting-item">
+                <div>
+                  <span>{{ $t('verbaMailGateway') }}</span>
+                  <el-tooltip effect="dark" :content="$t('verbaMailGatewayDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div class="forward">
+                  <span>{{ setting.verbaMailStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" style="margin-top: 0" @click="openVerbaMailSetting" :aria-label="$t('verbaMailGateway')" size="small"
+                             type="primary">
+                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
                 <div><span>{{ $t('blackList') }}</span></div>
                 <div>
                   <el-button class="opt-button" style="margin-top: 0" @click="openBlackListForm" size="small"
@@ -905,6 +920,40 @@ Authorization: &lt;secret&gt;</pre>
         </el-form>
         <el-button type="primary" style="width: 100%;" :disabled="autoCleanDays == null" :loading="settingLoading" @click="saveAutoClean">{{ $t('save') }}</el-button>
       </el-dialog>
+      <el-dialog v-model="verbaMailShow" class="forward-dialog" @closed="resetVerbaMailForm">
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('verbaMailGateway') }}</span>
+            <el-tooltip effect="dark" :content="$t('verbaMailGatewayDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <el-form label-position="top">
+          <el-form-item :label="$t('verbaMailUrl')">
+            <el-input v-model="verbaMailForm.verbaMailUrl" :placeholder="$t('verbaMailUrlPlaceholder')"
+                      autocomplete="off" @keyup.enter="saveVerbaMail"/>
+          </el-form-item>
+          <el-form-item :label="$t('verbaMailKey')">
+            <el-input v-model="verbaMailForm.verbaMailKey" type="password" show-password
+                      autocomplete="new-password"
+                      :placeholder="setting.verbaMailKey || $t('verbaMailKeyPlaceholder')"
+                      @keyup.enter="saveVerbaMail"/>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <div class="dialog-footer">
+            <el-switch v-model="verbaMailForm.verbaMailStatus" :active-value="0" :inactive-value="1"
+                       :active-text="$t('enable')" :inactive-text="$t('disable')"/>
+            <div class="webhook-footer-right">
+              <el-button :loading="clearVerbaMailLoading" @click="clearVerbaMail">{{ $t('clear') }}</el-button>
+              <el-button :loading="settingLoading && !clearVerbaMailLoading" type="primary" @click="saveVerbaMail">
+                {{ $t('save') }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+      </el-dialog>
       <el-dialog v-model="aiCodeFilterShow" class="forward-dialog" @closed="resetAiCodeFilter">
         <template #header>
           <div class="forward-head">
@@ -972,6 +1021,13 @@ const tgSettingShow = ref(false)
 const noticePopupShow = ref(false)
 const thirdEmailShow = ref(false)
 const webhookShow = ref(false)
+const verbaMailShow = ref(false)
+const clearVerbaMailLoading = ref(false)
+const verbaMailForm = reactive({
+  verbaMailUrl: '',
+  verbaMailKey: '',
+  verbaMailStatus: 1
+})
 const forwardRulesShow = ref(false)
 const emailPrefixShow = ref(false)
 const showResendList = ref(false)
@@ -1112,6 +1168,7 @@ function getSettings() {
     loginVerifyCount.value = setting.value.loginVerifyCount
     resetNoticeForm()
     resetAddS3Form()
+    resetVerbaMailForm()
     resetEmailPrefix()
     resetBlackList()
     resetAiCodeFilter()
@@ -1280,6 +1337,37 @@ function openWebhookSetting() {
   webhookRetry.value = setting.value.webhookRetry ?? 0
   webhookSecret.value = setting.value.webhookSecret || ''
   webhookShow.value = true
+}
+
+function resetVerbaMailForm() {
+  verbaMailForm.verbaMailUrl = setting.value.verbaMailUrl || ''
+  verbaMailForm.verbaMailKey = ''
+  verbaMailForm.verbaMailStatus = setting.value.verbaMailStatus ?? 1
+}
+
+function openVerbaMailSetting() {
+  resetVerbaMailForm()
+  verbaMailShow.value = true
+}
+
+function saveVerbaMail() {
+  const form = {
+    verbaMailUrl: verbaMailForm.verbaMailUrl.trim(),
+    verbaMailStatus: verbaMailForm.verbaMailStatus
+  }
+  if (verbaMailForm.verbaMailKey.trim()) {
+    form.verbaMailKey = verbaMailForm.verbaMailKey.trim()
+  }
+  editSetting(form)
+}
+
+function clearVerbaMail() {
+  clearVerbaMailLoading.value = true
+  editSetting({
+    verbaMailUrl: '',
+    verbaMailKey: '',
+    verbaMailStatus: 1
+  })
 }
 
 function openEmailPrefix() {
@@ -1661,6 +1749,7 @@ function backupSetting() {
   delete settingForm.resendTokens
   delete settingForm.siteKey
   delete settingForm.secretKey
+  delete settingForm.verbaMailKey
   backup = JSON.stringify(setting.value)
 }
 
@@ -1682,6 +1771,7 @@ function change(e) {
   delete settingForm.s3AccessKey
   delete settingForm.s3SecretKey
   delete settingForm.tgBotToken
+  delete settingForm.verbaMailKey
   delete settingForm.resendTokens
   editSetting(settingForm, false)
 }
@@ -1726,6 +1816,7 @@ function editSetting(settingForm, refreshStatus = true) {
     tgSettingShow.value = false
     thirdEmailShow.value = false
     webhookShow.value = false
+    verbaMailShow.value = false
     forwardRulesShow.value = false
     addVerifyCountShow.value = false
     regVerifyCountShow.value = false
@@ -1742,6 +1833,7 @@ function editSetting(settingForm, refreshStatus = true) {
   }).finally(() => {
     settingLoading.value = false
     clearS3Loading.value = false
+    clearVerbaMailLoading.value = false
   })
 }
 </script>

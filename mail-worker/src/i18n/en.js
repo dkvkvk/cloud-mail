@@ -6,6 +6,8 @@ const en = {
 	folderDuplicate: 'A folder with this name already exists',
 	folderMissing: 'Folder not found',
 	invalidTrashCleanDays: 'Trash retention must be a whole number from 0 to 3650 days.',
+	invalidVerbaMailUrl: 'Enter a valid HTTPS gateway endpoint URL.',
+	verbaMailConfigRequired: 'Enter the gateway endpoint URL and shared secret before enabling.',
 	folderInvalid: 'Refresh the messages and folders and try again',
 	IncorrectPwd: 'Incorrect password',
 	addAccountDisabled: 'Add Email Address feature is disabled',
