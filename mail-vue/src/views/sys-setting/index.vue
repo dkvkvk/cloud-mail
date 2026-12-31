@@ -1372,9 +1372,20 @@ function runTestVerbaMail() {
     payload.verbaMailKey = verbaMailForm.verbaMailKey.trim()
   }
   testVerbaMailLoading.value = true
-  testVerbaMail(payload).then(() => {
+  testVerbaMail(payload).then((res) => {
+    const hasStatus = res && typeof res.availableChannels === 'number'
+    if (hasStatus && res.availableChannels === 0) {
+      ElMessage({
+        message: t('verbaMailTestNoChannel'),
+        type: 'warning',
+        plain: true
+      })
+      return
+    }
     ElMessage({
-      message: t('verbaMailTestSuccess'),
+      message: hasStatus && res.primaryChannel
+        ? t('verbaMailTestSuccessDetail', { channel: res.primaryChannel, count: res.availableChannels })
+        : t('verbaMailTestSuccess'),
       type: 'success',
       plain: true
     })

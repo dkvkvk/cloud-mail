@@ -136,7 +136,7 @@ describe('Verba Folio mail gateway integration', () => {
 		}
 	});
 
-	it('tests gateway reachability and auth without sending email', async () => {
+	it('tests gateway reachability via mail-status (with legacy fallback) without sending email', async () => {
 		const querySpy = vi.spyOn(settingService, 'query').mockResolvedValue({
 			resendTokens: {},
 			verbaMailUrl: 'https://example.org/v1/internal/mail-send',
@@ -145,10 +145,35 @@ describe('Verba Folio mail gateway integration', () => {
 		});
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 		try {
-			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_request' }), { status: 400 }));
+			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({
+				ok: true,
+				app: { id: 'c1', name: 'cloud-mail' },
+				availableChannels: 3,
+				primaryChannel: 'Sender'
+			}), { status: 200 }));
 			const ok = await settingService.testVerbaMail({}, {});
-			expect(ok).toEqual({ ok: true, status: 400 });
+			expect(ok).toEqual({
+				ok: true,
+				status: 200,
+				app: 'cloud-mail',
+				availableChannels: 3,
+				primaryChannel: 'Sender'
+			});
+			expect(fetchSpy.mock.calls[0][0]).toBe('https://example.org/v1/internal/mail-status');
+			expect(fetchSpy.mock.calls[0][1].method).toBe('GET');
 			expect(fetchSpy.mock.calls[0][1].headers['X-Verba-Mail-Key']).toBe('abcdef12345678901234567890');
+
+			// Legacy 404 fallback to POST /v1/internal/mail-send {}
+			fetchSpy
+				.mockResolvedValueOnce(new Response('not found', { status: 404 }))
+				.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_request' }), { status: 400 }));
+			const legacyOk = await settingService.testVerbaMail({}, {
+				verbaMailUrl: 'https://example.org/v1/internal/mail-status'
+			});
+			expect(legacyOk).toEqual({ ok: true, status: 400 });
+
+			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'mail_client_disabled' }), { status: 403 }));
+			await expect(settingService.testVerbaMail({}, {})).rejects.toThrow(/403/);
 
 			fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'invalid_mail_key' }), { status: 401 }));
 			await expect(settingService.testVerbaMail({}, { verbaMailKey: 'wrong-key' })).rejects.toThrow(/401/);

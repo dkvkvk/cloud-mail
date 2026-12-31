@@ -31,9 +31,22 @@ function normalizeVerbaMailUrl(value) {
 		parsed.pathname = '/v1/internal/mail-send';
 	} else {
 		parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+		if (parsed.pathname.endsWith('/v1/internal/mail-status')) {
+			parsed.pathname = `${parsed.pathname.slice(0, -'/mail-status'.length)}/mail-send`;
+		}
 	}
 	parsed.search = '';
 	parsed.hash = '';
+	return parsed.toString();
+}
+
+function toVerbaStatusUrl(sendUrl) {
+	const parsed = new URL(sendUrl);
+	if (parsed.pathname.endsWith('/mail-send')) {
+		parsed.pathname = `${parsed.pathname.slice(0, -'/mail-send'.length)}/mail-status`;
+	} else {
+		parsed.pathname = '/v1/internal/mail-status';
+	}
 	return parsed.toString();
 }
 
@@ -305,21 +318,35 @@ const settingService = {
 			throw new BizError(t('verbaMailConfigRequired'));
 		}
 
+		const statusUrl = toVerbaStatusUrl(url);
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), 12000);
 		let response;
+		let usedLegacyProbe = false;
 		try {
-			// Empty JSON object verifies reachability and X-Verba-Mail-Key auth without sending mail or using quota.
-			response = await fetch(url, {
-				method: 'POST',
+			// Prefer read-only GET /v1/internal/mail-status; fall back to POST {} if older server returns 404/405.
+			response = await fetch(statusUrl, {
+				method: 'GET',
 				headers: {
-					'Content-Type': 'application/json',
+					'Accept': 'application/json',
 					'X-Verba-Mail-Key': key
 				},
-				body: '{}',
 				redirect: 'manual',
 				signal: controller.signal
 			});
+			if (response.status === 404 || response.status === 405) {
+				usedLegacyProbe = true;
+				response = await fetch(url, {
+					method: 'POST',
+					headers: {
+						'Content-Type': 'application/json',
+						'X-Verba-Mail-Key': key
+					},
+					body: '{}',
+					redirect: 'manual',
+					signal: controller.signal
+				});
+			}
 		} catch (error) {
 			throw new BizError(t('verbaMailTestFailed', { reason: error.message || 'network_error', interpolation: { escapeValue: false } }));
 		} finally {
@@ -334,11 +361,23 @@ const settingService = {
 			body = null;
 		}
 
-		if (response.status === 400 && body?.error === 'invalid_request') {
+		if (!usedLegacyProbe && response.status === 200 && body?.ok) {
+			return {
+				ok: true,
+				status: 200,
+				app: body.app?.name || '',
+				availableChannels: Number(body.availableChannels ?? 0),
+				primaryChannel: body.primaryChannel || ''
+			};
+		}
+		if (usedLegacyProbe && response.status === 400 && body?.error === 'invalid_request') {
 			return { ok: true, status: response.status };
 		}
 		if (response.status === 401 && body?.error === 'invalid_mail_key') {
 			throw new BizError(t('verbaMailInvalidKey'));
+		}
+		if (response.status === 403 && body?.error === 'mail_client_disabled') {
+			throw new BizError(t('verbaMailClientDisabled'));
 		}
 		if (response.status === 503 && body?.error === 'internal_mail_disabled') {
 			throw new BizError(t('verbaMailServerDisabled'));
